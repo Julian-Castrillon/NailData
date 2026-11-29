@@ -13,6 +13,7 @@ SET FOREIGN_KEY_CHECKS = 0;
 
 -- Borrar tablas si ya existen para empezar desde cero
 DROP TABLE IF EXISTS pagos;
+DROP TABLE IF EXISTS cita_servicio;
 DROP TABLE IF EXISTS citas;
 DROP TABLE IF EXISTS servicio;
 DROP TABLE IF EXISTS alergia_clienta;
@@ -54,41 +55,9 @@ CREATE TABLE clientas (
 ) ENGINE=InnoDB;
 
 -- =========================================================
--- 3. TABLA ALERGIA
--- Catálogo de posibles alergias
--- =========================================================
-
-CREATE TABLE alergia (
-    id_alergia INT PRIMARY KEY AUTO_INCREMENT,
-    nombre VARCHAR(60) UNIQUE NOT NULL
-) ENGINE=InnoDB;
-
--- =========================================================
--- 4. TABLA ALERGIA_CLIENTA
--- Relaciona a las clientas con sus respectivas alergias (N:M)
--- =========================================================
-
-CREATE TABLE alergia_clienta (
-    id_clienta INT NOT NULL,
-    id_alergia INT NOT NULL,
-    PRIMARY KEY (id_clienta, id_alergia),
-
-    CONSTRAINT fk_ac_clienta
-        FOREIGN KEY (id_clienta) 
-        REFERENCES clientas(id_clienta)
-        ON UPDATE CASCADE
-        ON DELETE CASCADE,
-
-    CONSTRAINT fk_ac_alergia
-        FOREIGN KEY (id_alergia) 
-        REFERENCES alergia(id_alergia)
-        ON UPDATE CASCADE
-        ON DELETE CASCADE
-) ENGINE=InnoDB;
-
--- =========================================================
--- 5. TABLA SERVICIO
--- Catálogo de servicios ofrecidos, duración y precio
+-- 3. TABLA SERVICIO
+-- Catálogo de servicios ofrecidos y duración
+-- (El precio final se registra en pagos según el diseño)
 -- =========================================================
 
 CREATE TABLE servicio (
@@ -96,18 +65,17 @@ CREATE TABLE servicio (
     nombre VARCHAR(80) NOT NULL,
     tipo VARCHAR(40),
     duracion_min INT NOT NULL,
-    precio DECIMAL(10,2) NOT NULL
+    estado ENUM('activo', 'inactivo') NOT NULL DEFAULT 'activo'
 ) ENGINE=InnoDB;
 
 -- =========================================================
--- 6. TABLA CITAS
+-- 4. TABLA CITAS
 -- Registra las citas programadas por los usuarios
 -- =========================================================
 
 CREATE TABLE citas (
     id_cita INT PRIMARY KEY AUTO_INCREMENT,
     id_usuario INT NOT NULL,
-    id_servicio INT NOT NULL,
     fecha DATE NOT NULL,
     hora_inicio TIME NOT NULL,
     hora_fin TIME NOT NULL,
@@ -117,9 +85,26 @@ CREATE TABLE citas (
         FOREIGN KEY (id_usuario) 
         REFERENCES usuario(id_usuario)
         ON UPDATE CASCADE
-        ON DELETE RESTRICT,
+        ON DELETE RESTRICT
+) ENGINE=InnoDB;
 
-    CONSTRAINT fk_citas_servicio
+-- =========================================================
+-- 5. TABLA CITA_SERVICIO
+-- Relaciona las citas con los servicios realizados (N:M)
+-- =========================================================
+
+CREATE TABLE cita_servicio (
+    id_cita INT NOT NULL,
+    id_servicio INT NOT NULL,
+    PRIMARY KEY (id_cita, id_servicio),
+
+    CONSTRAINT fk_cs_cita
+        FOREIGN KEY (id_cita) 
+        REFERENCES citas(id_cita)
+        ON UPDATE CASCADE
+        ON DELETE CASCADE,
+
+    CONSTRAINT fk_cs_servicio
         FOREIGN KEY (id_servicio) 
         REFERENCES servicio(id_servicio)
         ON UPDATE CASCADE
@@ -127,7 +112,7 @@ CREATE TABLE citas (
 ) ENGINE=InnoDB;
 
 -- =========================================================
--- 7. TABLA PAGOS
+-- 6. TABLA PAGOS
 -- Registra los pagos realizados por cita
 -- =========================================================
 
@@ -184,34 +169,14 @@ INSERT INTO clientas (id_usuario, nombre, telefono, preferencias) VALUES
 (10, 'Paula Vargas',    '3012223344', 'Sin preferencias definidas'),
 (11, 'Andrea Salazar',  '3189997766', 'Gel natural y diseño minimalista');
 
--- SERIVICIOS
-INSERT INTO servicio (nombre, tipo, duracion_min, precio) VALUES
-('Uñas Acrílicas', 'Manicure', 120, 60000.00),
-('Esmaltado Semipermanente', 'Manicure', 60, 35000.00),
-('Pedicure Spa Clásico', 'Pedicure', 90, 45000.00),
-('Retoque de Acrílico', 'Manicure', 90, 40000.00),
-('Jelly Spa Completo', 'Pedicure', 60, 50000.00);
+-- SERVICIOS
 
-
--- =========================================================
--- USUARIOS Y CONTRASEÑAS PARA PROBAR EL LOGIN
--- =========================================================
--- 
--- 1. ADMINISTRADORA
---    Usuario: admin
---    Contraseña: admin123
---
--- 2. CLIENTAS (El usuario y la contraseña son su número)
---    Usuario: 3104567821 | Contraseña: 3104567821 (Valentina Ríos)
---    Usuario: 3157893345 | Contraseña: 3157893345 (Camila Gómez)
---    Usuario: 3202345567 | Contraseña: 3202345567 (Daniela Torres)
---    Usuario: 3118890012 | Contraseña: 3118890012 (Laura Mejía)
---
--- * Nota: Las contraseñas están almacenadas en texto plano
---   para las pruebas locales, por lo que el login las lee 
---   de forma directa.
--- =========================================================
-
+INSERT INTO servicio (nombre, tipo, duracion_min, estado) VALUES
+('Uñas Acrílicas', 'Manicure', 120, 'activo'),
+('Esmaltado Semipermanente', 'Manicure', 60, 'activo'),
+('Pedicure Spa Clásico', 'Pedicure', 90, 'activo'),
+('Retoque de Acrílico', 'Manicure', 90, 'activo'),
+('Jelly Spa Completo', 'Pedicure', 60, 'activo');
 
 -- =========================================================
 -- CONSULTAS PARA VERIFICAR LOS DATOS 
@@ -219,8 +184,7 @@ INSERT INTO servicio (nombre, tipo, duracion_min, precio) VALUES
 
 SELECT * FROM usuario;
 SELECT * FROM clientas;
-SELECT * FROM alergia;
-SELECT * FROM alergia_clienta;
 SELECT * FROM servicio;
 SELECT * FROM citas;
+SELECT * FROM cita_servicio;
 SELECT * FROM pagos;
