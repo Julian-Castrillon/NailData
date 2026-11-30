@@ -50,56 +50,66 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         $mensaje = "Por favor selecciona al menos un servicio para la cita.";
         $tipo_mensaje = "error";
     } else {
-        try {
-            // Revisar si el horario elegido se cruza con otra cita activa ese día
-            $sql_cruce = "SELECT id_cita FROM citas 
-                          WHERE fecha = :fecha 
-                          AND hora_inicio < :hora_fin 
-                          AND hora_fin > :hora_inicio
-                          AND estado != 'cancelada'";
-            
-            $stmt_cruce = $conexion->prepare($sql_cruce);
-            $stmt_cruce->bindParam(':fecha', $fecha);
-            $stmt_cruce->bindParam(':hora_inicio', $hora_inicio);
-            $stmt_cruce->bindParam(':hora_fin', $hora_fin);
-            $stmt_cruce->execute();
+        // Normalizar las horas al formato exacto TIME de MySQL (HH:MM:SS)
+$hora_inicio_sql = date("H:i:s", strtotime($hora_inicio));
+$hora_fin_sql    = date("H:i:s", strtotime($hora_fin));
 
-            if ($stmt_cruce->rowCount() > 0) {
-                $mensaje = "¡Ojo! El horario seleccionado se cruza con una cita que ya está programada.";
-                $tipo_mensaje = "error";
-            } else {
-                // Primero guardamos los datos principales en la tabla citas
-                $sql_insert = "INSERT INTO citas (id_usuario, fecha, hora_inicio, hora_fin, estado) 
-                               VALUES (:id_usuario, :fecha, :hora_inicio, :hora_fin, 'pendiente')";
-                
-                $stmt_insert = $conexion->prepare($sql_insert);
-                $stmt_insert->bindParam(':id_usuario', $id_usuario);
-                $stmt_insert->bindParam(':fecha', $fecha);
-                $stmt_insert->bindParam(':hora_inicio', $hora_inicio);
-                $stmt_insert->bindParam(':hora_fin', $hora_fin);
-                $stmt_insert->execute();
+if ($hora_fin_sql <= $hora_inicio_sql) {
+    $mensaje = "La hora de fin debe ser posterior a la hora de inicio.";
+    $tipo_mensaje = "error";
+} else {
+    try {
+        // Revisar cruce usando COUNT(*) y fetchColumn()
+        $sql_cruce = "SELECT COUNT(*) FROM citas 
+                      WHERE fecha = :fecha 
+                        AND estado IN ('pendiente', 'atendida')
+                        AND hora_inicio < :hora_fin 
+                        AND hora_fin > :hora_inicio";
 
-                // Obtenemos el ID que se generó para esta cita
-                $id_cita_nueva = $conexion->lastInsertId();
+        $stmt_cruce = $conexion->prepare($sql_cruce);
+        $stmt_cruce->execute([
+            ':fecha'       => $fecha,
+            ':hora_inicio' => $hora_inicio_sql,
+            ':hora_fin'    => $hora_fin_sql
+        ]);
 
-                // Después guardamos cada servicio marcado en la tabla intermedia cita_servicio
-                $sql_detalle = "INSERT INTO cita_servicio (id_cita, id_servicio) 
-                                VALUES (:id_cita, :id_servicio)";
-                $stmt_detalle = $conexion->prepare($sql_detalle);
-
-                foreach ($servicios_seleccionados as $id_serv) {
-                    $stmt_detalle->bindParam(':id_cita', $id_cita_nueva);
-                    $stmt_detalle->bindParam(':id_servicio', $id_serv);
-                    $stmt_detalle->execute();
-                }
-
-                $mensaje = "¡Cita agendada con éxito!";
-                $tipo_mensaje = "exito";
-            }
-        } catch (PDOException $e) {
-            $mensaje = "Error al guardar la cita: " . $e->getMessage();
+        if ((int) $stmt_cruce->fetchColumn() > 0) {
+            $mensaje = "¡Ojo! El horario seleccionado se cruza con una cita que ya está programada.";
             $tipo_mensaje = "error";
+        } else {
+            // Guardar en citas usando las horas ya normalizadas
+            $sql_insert = "INSERT INTO citas (id_usuario, fecha, hora_inicio, hora_fin, estado) 
+                           VALUES (:id_usuario, :fecha, :hora_inicio, :hora_fin, 'pendiente')";
+
+            $stmt_insert = $conexion->prepare($sql_insert);
+            $stmt_insert->execute([
+                ':id_usuario'  => $id_usuario,
+                ':fecha'       => $fecha,
+                ':hora_inicio' => $hora_inicio_sql,
+                ':hora_fin'    => $hora_fin_sql
+            ]);
+
+            $id_cita_nueva = $conexion->lastInsertId();
+
+            $sql_detalle = "INSERT INTO cita_servicio (id_cita, id_servicio) 
+                            VALUES (:id_cita, :id_servicio)";
+            $stmt_detalle = $conexion->prepare($sql_detalle);
+
+            foreach ($servicios_seleccionados as $id_serv) {
+                $stmt_detalle->execute([
+                    ':id_cita'     => $id_cita_nueva,
+                    ':id_servicio' => $id_serv
+                ]);
+            }
+
+            $mensaje = "¡Cita agendada con éxito!";
+            $tipo_mensaje = "exito";
         }
+    } catch (PDOException $e) {
+        $mensaje = "Error al guardar la cita: " . $e->getMessage();
+        $tipo_mensaje = "error";
+    }
+}
     }
 }
 ?>

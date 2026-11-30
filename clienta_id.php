@@ -98,7 +98,7 @@ if (isset($_GET['id']) && trim($_GET['id']) !== '') {
         <div class="contenedor-busqueda">
             <h2>Consulta Individual</h2>
             
-            <form method="GET" action="clienta.php">
+            <form method="GET" action="clienta_id.php">
                 <div class="form-group">
                     <label for="id">ID de la Clienta (Ej: 2, 3...):</label>
                     <input type="text" id="id" name="id" value="<?= htmlspecialchars($id_buscado) ?>" placeholder="Ingrese el ID..." required>
