@@ -1,117 +1,176 @@
 <?php
+require_once 'includes/verificar_admin.php';
 require_once 'conexion.php';
-session_start();
 
-if (!isset($_SESSION["usuario_id"]) || $_SESSION['rol'] !== 'administradora') {
-    header("Location: inicio.php");
-    exit;
+$mensaje = "";
+$tipo_mensaje = "";
+$estado_filtro = $_GET['estado'] ?? 'todas';
+
+// Procesar archivado lógico o reactivación de clienta
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['id_clienta_accion'], $_POST['nuevo_estado'])) {
+    $id_clienta = filter_var($_POST['id_clienta_accion'], FILTER_VALIDATE_INT);
+    $nuevo_estado = $_POST['nuevo_estado'];
+
+    if (!$id_clienta || !in_array($nuevo_estado, ['activo', 'inactivo'], true)) {
+        $mensaje = "Acción no válida sobre el registro de clienta.";
+        $tipo_mensaje = "error";
+    } else {
+        try {
+            $stmt_cl = $conexion->prepare("SELECT id_usuario, nombre FROM clientas WHERE id_clienta = :id");
+            $stmt_cl->execute([':id' => $id_clienta]);
+            $cl_obj = $stmt_cl->fetch();
+
+            if (!$cl_obj) {
+                $mensaje = "La clienta seleccionada no existe.";
+                $tipo_mensaje = "error";
+            } elseif ($nuevo_estado === 'inactivo') {
+                // Verificar si tiene citas pendientes antes de archivar
+                $stmt_pend = $conexion->prepare(
+                    "SELECT COUNT(*) FROM citas WHERE id_usuario = :id_usuario AND estado = 'pendiente'"
+                );
+                $stmt_pend->execute([':id_usuario' => $cl_obj['id_usuario']]);
+
+                if ((int) $stmt_pend->fetchColumn() > 0) {
+                    $mensaje = "No se puede archivar a " . $cl_obj['nombre'] . " porque tiene citas pendientes agendadas.";
+                    $tipo_mensaje = "error";
+                } else {
+                    $stmt_upd = $conexion->prepare("UPDATE clientas SET estado = 'inactivo' WHERE id_clienta = :id");
+                    $stmt_upd->execute([':id' => $id_clienta]);
+                    $mensaje = "Clienta archivada correctamente. Seguirá conservando acceso a su historial.";
+                    $tipo_mensaje = "exito";
+                }
+            } else {
+                $stmt_upd = $conexion->prepare("UPDATE clientas SET estado = 'activo' WHERE id_clienta = :id");
+                $stmt_upd->execute([':id' => $id_clienta]);
+                $mensaje = "Clienta reactivada correctamente.";
+                $tipo_mensaje = "exito";
+            }
+        } catch (PDOException $e) {
+            $mensaje = "Error al actualizar el estado de la clienta.";
+            $tipo_mensaje = "error";
+        }
+    }
 }
 
-$nombre = $_SESSION["usuario"];
-
+// Consultar clientas
+$clientas = [];
 try {
-    $consulta = "SELECT id_clienta, nombre, telefono, preferencias FROM clientas";
+    $where = "";
+    $params = [];
+    if (in_array($estado_filtro, ['activo', 'inactivo'], true)) {
+        $where = "WHERE estado = :estado";
+        $params[':estado'] = $estado_filtro;
+    }
+
+    $consulta = "SELECT id_clienta, nombre, telefono, preferencias, estado
+                 FROM clientas
+                 $where
+                 ORDER BY estado ASC, nombre ASC";
     $sentencia = $conexion->prepare($consulta);
-    $sentencia->execute();
-    $clientas = $sentencia->fetchAll(PDO::FETCH_ASSOC);
-} catch (PDOException $error) {
-    echo "Error en la conexión o consulta: " . $error->getMessage();
-    exit();
+    $sentencia->execute($params);
+    $clientas = $sentencia->fetchAll();
+} catch (PDOException $e) {
+    $mensaje = "Error al consultar el listado de clientas.";
+    $tipo_mensaje = "error";
 }
+
+$seccion_activa = 'clientas';
 ?>
 <!DOCTYPE html>
 <html lang="es">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Consulta de Clientas - NailData</title>
+    <title>Listado de Clientas - NailData</title>
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600&display=swap" rel="stylesheet">
-    <style>
-        :root { --color-primario: #e3a8b4; --color-primario-hover: #d195a1; --color-texto: #5a4a4d; --color-texto-claro: #8e8083; --color-blanco: #ffffff; }
-        * { box-sizing: border-box; margin: 0; padding: 0; }
-        body { font-family: 'Poppins', Arial, sans-serif; background: linear-gradient(135deg, #fdf6f7 0%, #f5dde1 100%); color: var(--color-texto); min-height: 100vh; display: flex; flex-direction: column; }
-        
-        @keyframes aparecerFlotando { 0% { opacity: 0; transform: translateY(20px); } 100% { opacity: 1; transform: translateY(0); } }
-        @keyframes aparecerSuave { 0% { opacity: 0; } 100% { opacity: 1; } }
-
-        header { background: rgba(255, 255, 255, 0.4); backdrop-filter: blur(12px); padding: 15px 40px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(255, 255, 255, 0.3); box-shadow: 0 4px 20px rgba(227, 168, 180, 0.05); position: sticky; top: 0; z-index: 10; }
-        header h1 { margin: 0; font-size: 22px; font-weight: 600; color: var(--color-primario-hover); letter-spacing: 0.5px; }
-        .usuario { font-size: 13px; display: flex; align-items: center; gap: 15px; animation: aparecerSuave 1s ease forwards; }
-        
-        .cerrar-sesion { display: inline-block; background: rgba(224, 174, 184, 0.8); color: white; padding: 8px 16px; text-decoration: none; border-radius: 8px; font-weight: 600; font-size: 12px; transition: all 0.3s; }
-        .cerrar-sesion:hover { background: #c78b97; transform: scale(0.95); }
-
-        main { max-width: 1100px; margin: 40px auto; padding: 0 20px; flex-grow: 1; width: 100%; }
-
-        .barra-superior { display: flex; justify-content: flex-start; margin-bottom: 25px; animation: aparecerSuave 0.6s ease forwards; }
-        .boton-volver { display: inline-block; background: rgba(255, 255, 255, 0.5); backdrop-filter: blur(5px); color: var(--color-texto); padding: 10px 18px; text-decoration: none; border-radius: 10px; font-size: 13px; font-weight: 500; border: 1px solid rgba(255, 255, 255, 0.6); transition: all 0.3s ease; box-shadow: 0 4px 10px rgba(227, 168, 180, 0.1); }
-        .boton-volver:hover { background: var(--color-primario); color: var(--color-blanco); transform: translateX(-3px); border-color: var(--color-primario); }
-
-        .tarjeta-tabla { background: rgba(255, 255, 255, 0.25); backdrop-filter: blur(12px); padding: 30px; border-radius: 16px; box-shadow: 0 10px 30px rgba(227, 168, 180, 0.1); border: 1px solid rgba(255, 255, 255, 0.4); opacity: 0; animation: aparecerFlotando 0.6s ease forwards; animation-delay: 0.1s; }
-        .tarjeta-tabla h2 { margin-top: 0; color: var(--color-primario-hover); font-size: 22px; margin-bottom: 5px; font-weight: 600; }
-        .tarjeta-tabla p { color: var(--color-texto-claro); margin-bottom: 25px; font-size: 13px; }
-
-        .tabla-contenedor { overflow-x: auto; border-radius: 10px; }
-        table { width: 100%; border-collapse: collapse; font-size: 13px; text-align: left; }
-        th { background-color: rgba(227, 168, 180, 0.3); color: var(--color-texto); font-weight: 600; padding: 14px 15px; border-bottom: 2px solid rgba(255, 255, 255, 0.5); }
-        td { padding: 14px 15px; border-bottom: 1px solid rgba(227, 168, 180, 0.15); color: var(--color-texto); transition: background-color 0.2s ease; }
-        tbody tr { transition: all 0.3s ease; }
-        tbody tr:hover { background-color: rgba(255, 255, 255, 0.6); transform: scale(1.005); }
-        .sin-datos { text-align: center; color: var(--color-texto-claro); padding: 30px; font-style: italic; }
-
-        footer { text-align: center; padding: 20px; color: var(--color-texto-claro); font-size: 11px; margin-top: auto; animation: aparecerSuave 1s ease forwards; }
-
-        @media (max-width: 768px) { header { flex-direction: column; padding: 15px; text-align: center; } .tarjeta-tabla { padding: 20px 15px; } }
-    </style>
+    <link rel="stylesheet" href="styles.css">
 </head>
-<body>
-    <header>
-        <h1>NailData</h1>
-        <div class="usuario">
-            <span>Bienvenida(o), <strong><?= htmlspecialchars($nombre, ENT_QUOTES, "UTF-8") ?></strong></span>
-            <a href="cerrar_sesion.php" class="cerrar-sesion">Cerrar sesión</a>
-        </div>
-    </header>
+<body class="pagina-sistema">
 
-    <main>
-        <div class="barra-superior">
-            <a href="inicio.php" class="boton-volver">← Volver al panel principal</a>
+    <?php require 'includes/encabezado.php'; ?>
+
+    <main class="contenedor">
+        <div class="barra-acciones">
+            <a href="inicio.php" class="boton-volver">&larr; Volver al panel principal</a>
+            <div class="barra-acciones__grupo">
+                <a href="clienta_id.php" class="boton boton--secundario">Buscar por ID</a>
+                <a href="agregar_clienta.php" class="boton">+ Agregar clienta</a>
+            </div>
         </div>
 
-        <section class="tarjeta-tabla">
-            <h2>Listado de Clientas</h2>
-            <p>Registros actuales consultados desde la base de datos del estudio.</p>
+        <section class="tarjeta">
+            <div class="tarjeta__encabezado">
+                <div>
+                    <h2 class="tarjeta__titulo">Listado General de Clientas</h2>
+                    <p class="tarjeta__descripcion">Registros actuales consultados desde la base de datos del estudio.</p>
+                </div>
+            </div>
+
+            <div class="filtros-pastillas">
+                <a href="clientas.php?estado=todas" class="pastilla <?= $estado_filtro === 'todas' ? 'pastilla--activa' : '' ?>">Todas</a>
+                <a href="clientas.php?estado=activo" class="pastilla <?= $estado_filtro === 'activo' ? 'pastilla--activa' : '' ?>">Activas</a>
+                <a href="clientas.php?estado=inactivo" class="pastilla <?= $estado_filtro === 'inactivo' ? 'pastilla--activa' : '' ?>">Archivadas</a>
+            </div>
+
+            <?php if ($mensaje): ?>
+                <div class="alerta alerta--<?= $tipo_mensaje ?>"><?= htmlspecialchars($mensaje) ?></div>
+            <?php endif; ?>
 
             <div class="tabla-contenedor">
-                <table>
-                    <thead>
-                        <tr>
-                            <th>ID</th>
-                            <th>Nombre</th>
-                            <th>Teléfono</th>
-                            <th>Preferencias</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <?php if (!empty($clientas)): ?>
+                <?php if (empty($clientas)): ?>
+                    <div class="mensaje-vacio">No hay registros de clientas para este filtro.</div>
+                <?php else: ?>
+                    <table class="tabla">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Nombre</th>
+                                <th>Teléfono</th>
+                                <th>Preferencias</th>
+                                <th>Estado</th>
+                                <th>Acciones</th>
+                            </tr>
+                        </thead>
+                        <tbody>
                             <?php foreach ($clientas as $fila): ?>
                                 <tr>
-                                    <td><?php echo htmlspecialchars($fila['id_clienta']); ?></td>
-                                    <td><?php echo htmlspecialchars($fila['nombre']); ?></td>
-                                    <td><?php echo htmlspecialchars($fila['telefono']); ?></td>
-                                    <td><?php echo htmlspecialchars($fila['preferencias']); ?></td>
+                                    <td><strong>#<?= (int) $fila['id_clienta'] ?></strong></td>
+                                    <td><?= htmlspecialchars($fila['nombre']) ?></td>
+                                    <td><?= htmlspecialchars($fila['telefono']) ?></td>
+                                    <td><?= htmlspecialchars($fila['preferencias'] ?: 'Sin preferencias') ?></td>
+                                    <td>
+                                        <span class="insignia insignia--<?= htmlspecialchars($fila['estado']) ?>">
+                                            <?= $fila['estado'] === 'activo' ? 'Activa' : 'Archivada' ?>
+                                        </span>
+                                    </td>
+                                    <td>
+                                        <div class="grupo-acciones">
+                                            <a href="modificar_clienta.php?id=<?= (int) $fila['id_clienta'] ?>" class="btn-accion btn-accion--editar">Modificar</a>
+
+                                            <?php if ($fila['estado'] === 'activo'): ?>
+                                                <form method="POST" action="clientas.php?estado=<?= urlencode($estado_filtro) ?>" onsubmit="return confirm('¿Estás segura de que deseas archivar a esta clienta?');">
+                                                    <input type="hidden" name="id_clienta_accion" value="<?= (int) $fila['id_clienta'] ?>">
+                                                    <input type="hidden" name="nuevo_estado" value="inactivo">
+                                                    <button type="submit" class="btn-accion btn-accion--peligro">Archivar</button>
+                                                </form>
+                                            <?php else: ?>
+                                                <form method="POST" action="clientas.php?estado=<?= urlencode($estado_filtro) ?>" onsubmit="return confirm('¿Deseas reactivar a esta clienta?');">
+                                                    <input type="hidden" name="id_clienta_accion" value="<?= (int) $fila['id_clienta'] ?>">
+                                                    <input type="hidden" name="nuevo_estado" value="activo">
+                                                    <button type="submit" class="btn-accion btn-accion--exito">Reactivar</button>
+                                                </form>
+                                            <?php endif; ?>
+                                        </div>
+                                    </td>
                                 </tr>
                             <?php endforeach; ?>
-                        <?php else: ?>
-                            <tr>
-                                <td colspan="4" class="sin-datos">No hay registros de clientas encontrados.</td>
-                            </tr>
-                        <?php endif; ?>
-                    </tbody>
-                </table>
+                        </tbody>
+                    </table>
+                <?php endif; ?>
             </div>
         </section>
     </main>
-    <footer>Sistema de gestión para estudios de uñas | NailData &copy; 2026</footer>
+
+    <footer class="pie-pagina">Sistema de gestión para estudios de uñas | NailData &copy; 2026</footer>
 </body>
 </html>

@@ -3,40 +3,40 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Login - NailData</title>
-
-    <!-- Hoja de estilos -->
+    <title>Iniciar Sesión - NailData</title>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="styles.css">
 </head>
-
 <body class="pagina-login">
 
     <div class="tarjeta-login">
+        <div class="tarjeta-login__logo-caja">
+            <img src="img/logo.svg" alt="Logo NailData" class="tarjeta-login__logo">
+        </div>
+
         <h1 class="tarjeta-login__titulo">NailData</h1>
 
         <p class="tarjeta-login__subtitulo">
             Sistema de gestión de citas, servicios y clientas<br>
-            en estudios de uñas<br>
-            Ingrese sus credenciales para continuar
+            en estudios de uñas.<br>
+            Ingrese sus credenciales para continuar.
         </p>
 
-        <div id="error-msg" class="alert" style="display: none; padding: 10px; background-color: #f8d7da; color: #721c24; border-radius: 8px; margin-bottom: 15px; text-align: center; font-size: 13px;">
-            Usuario o contraseña incorrectos.
-        </div>
+        <div id="alerta-login" class="alerta alerta--error alerta--oculto"></div>
 
-        <form class="formulario" action="validar.php" method="POST">
-            <label class="formulario__etiqueta" for="usuario">USUARIO</label>
+        <form id="formulario-login" class="formulario" action="validar.php" method="POST" novalidate>
+            <label class="formulario__etiqueta" for="usuario">Usuario <span class="campo-obligatorio">*</span></label>
             <input
                 class="formulario__campo"
                 type="text"
                 id="usuario"
                 name="usuario"
-                placeholder="Ingrese su usuario"
+                placeholder="Ingrese su usuario o teléfono"
                 autocomplete="username"
                 required
             >
 
-            <label class="formulario__etiqueta" for="clave">CONTRASEÑA</label>
+            <label class="formulario__etiqueta" for="clave">Contraseña <span class="campo-obligatorio">*</span></label>
             <input
                 class="formulario__campo"
                 type="password"
@@ -56,10 +56,30 @@
     </div>
 
     <script>
-        // Muestra la alerta de error si validar.php redirige con ?error=1
-        if (window.location.search.includes('error=1')) {
-            document.getElementById('error-msg').style.display = 'block';
+        const alertaLogin = document.getElementById('alerta-login');
+        const formularioLogin = document.getElementById('formulario-login');
+        const parametros = new URLSearchParams(window.location.search);
+
+        function mostrarError(texto) {
+            alertaLogin.textContent = texto;
+            alertaLogin.classList.remove('alerta--oculto');
         }
+
+        if (parametros.get('error') === '1') {
+            mostrarError('Usuario o contraseña incorrectos.');
+        } else if (parametros.get('error') === '2') {
+            mostrarError('Por favor completa todos los campos obligatorios.');
+        }
+
+        formularioLogin.addEventListener('submit', function(evento) {
+            const usuario = document.getElementById('usuario').value.trim();
+            const clave = document.getElementById('clave').value.trim();
+
+            if (usuario === '' || clave === '') {
+                evento.preventDefault();
+                mostrarError('Por favor ingresa tu usuario y contraseña sin dejar campos vacíos.');
+            }
+        });
     </script>
 </body>
 </html>

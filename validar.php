@@ -7,29 +7,32 @@ if ($_SERVER["REQUEST_METHOD"] !== "POST") {
     exit;
 }
 
-$user = trim($_POST['usuario']);
-$pass = trim($_POST['clave']);
+$usuario_ingresado = trim($_POST['usuario'] ?? '');
+$clave_ingresada = trim($_POST['clave'] ?? '');
 
-if ($user === "" || $pass === "") {
-    header("Location: index.html");
+if ($usuario_ingresado === "" || $clave_ingresada === "") {
+    header("Location: index.html?error=2");
     exit;
 }
 
 try {
-    // Validamos directamente usuario y contrasena (texto plano como en tus INSERTS de NailData)
-    $sql = "SELECT id_usuario, usuario, rol FROM usuario WHERE usuario = :u AND contrasena = :p";
+    $sql = "SELECT id_usuario, usuario, rol
+            FROM usuario
+            WHERE usuario = :u AND contrasena = :p";
     $stmt = $conexion->prepare($sql);
-    $stmt->execute(['u' => $user, 'p' => $pass]);
-    
-    $cuenta = $stmt->fetch(PDO::FETCH_ASSOC);
+    $stmt->execute([
+        ':u' => $usuario_ingresado,
+        ':p' => $clave_ingresada
+    ]);
+
+    $cuenta = $stmt->fetch();
 
     if ($cuenta) {
-        // Renovar ID por seguridad y guardar sesiones
         session_regenerate_id(true);
-        $_SESSION['usuario_id'] = $cuenta['id_usuario'];
+        $_SESSION['usuario_id'] = (int) $cuenta['id_usuario'];
         $_SESSION['usuario'] = $cuenta['usuario'];
         $_SESSION['rol'] = $cuenta['rol'];
-        
+
         header("Location: inicio.php");
         exit;
     } else {
@@ -38,6 +41,6 @@ try {
     }
 } catch (PDOException $e) {
     http_response_code(500);
-    exit("Ocurrió un error de base de datos.");
+    exit("Ocurrió un error al validar el inicio de sesión.");
 }
 ?>
